@@ -1,6 +1,6 @@
 # Runpod daily pipeline automation
 
-Every night at **10:00 PM IST** this starts a Runpod pod on the first available of
+Every night at **10:00 PM IST** (triggered by cron-job.org calling the Launch workflow, since GitHub's own schedule runs hours late) this starts a Runpod pod on the first available of
 **RTX A4500 → RTX A5000 → RTX A4000** (Secure Cloud, 50 GB + 50 GB). If none of those is free for
 60 minutes (repo variable `ESCALATE_AFTER_MINUTES`), **RTX A6000** is added as a fallback; the cheaper
 GPUs are still picked first whenever they are free. Tiers live in `GPU_TIERS` in `settings.py`. It then runs your setup commands and
@@ -33,5 +33,5 @@ The pod and the watcher talk only through the pod's log (every line is timestamp
 | `watcher.py` | monitors, alerts, deletes finished pods |
 | `bootstrap.sh` | runs inside the pod: setup, then `main.py` |
 | `notify.py` | Telegram to several chats |
-| `.github/workflows/` | the 22:00 IST schedule and the 10-minute watcher |
+| `.github/workflows/` | the Launch workflow (started by cron-job.org at 22:00 IST) and the 10-minute watcher |
 | `tests/` | `pip install pytest && python -m pytest tests` |

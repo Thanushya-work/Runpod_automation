@@ -2,9 +2,8 @@
 name: Launch daily pipeline pod
 
 on:
-  schedule:
-    - cron: "30 16 * * *" # 16:30 UTC = 22:00 IST
-
+  # No GitHub schedule: it ran 6-8 h late. cron-job.org calls the workflow_dispatch API
+  # at 22:00 IST instead (POST .../actions/workflows/launch.yml/dispatches, {"ref":"main"}).
   workflow_dispatch:
     inputs:
       setup_only:
