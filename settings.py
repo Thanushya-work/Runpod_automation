@@ -4,12 +4,22 @@ import os
 API = "https://api.runpod.io/v2"
 NAME_PREFIX = "gdino-pipeline"          # every pod we create starts with this; we only ever touch these
 
-# --- GPU choice (tried in this order) ---------------------------------------------
-GPU_PREFERENCE = [
-    "NVIDIA RTX A4500",
-    "NVIDIA RTX A5000",
-    "NVIDIA RTX 4000 Ada Generation",
+# --- GPU choice ---------------------------------------------------------------------
+# Tiers unlock over time. A tier joins the search once the launcher has been looking for
+# 'after_minutes'; earlier tiers stay in the search. GPUs are always tried in list order,
+# so a cheap GPU still wins whenever it is free, even after the expensive tier has unlocked.
+ESCALATE_AFTER_MINUTES = int(os.environ.get("ESCALATE_AFTER_MINUTES") or "60")
+GPU_TIERS = [
+    {"after_minutes": 0, "gpus": [
+        "NVIDIA RTX A4500",
+        "NVIDIA RTX A5000",
+        "NVIDIA RTX A4000",
+    ]},
+    {"after_minutes": ESCALATE_AFTER_MINUTES, "gpus": [
+        "NVIDIA RTX A6000",
+    ]},
 ]
+GPU_PREFERENCE = [g for t in GPU_TIERS for g in t["gpus"]]   # every GPU we may use, cheapest first
 MIN_CUDA_VERSION = "12.1"               # host driver must support at least this
 
 # --- Pod shape ----------------------------------------------------------------------

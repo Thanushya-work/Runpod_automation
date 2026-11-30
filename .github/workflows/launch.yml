@@ -46,6 +46,7 @@ jobs:
           REPO_REF: ${{ vars.REPO_REF }}
           BATCH_LIMIT: ${{ vars.BATCH_LIMIT }}
           WORKER_NAME: ${{ vars.WORKER_NAME }}
+          ESCALATE_AFTER_MINUTES: ${{ vars.ESCALATE_AFTER_MINUTES }}
           SETUP_ONLY_INPUT: ${{ inputs.setup_only }}
           GPU_OVERRIDE: ${{ inputs.gpu_override }}
 

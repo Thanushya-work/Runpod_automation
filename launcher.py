@@ -1,5 +1,6 @@
 """
-Daily launcher. Finds a free GPU (A4500 -> A5000 -> RTX 4000 Ada), creates the pod, and exits.
+Daily launcher. Finds a free GPU (A4500 -> A5000 -> A4000; after ESCALATE_AFTER_MINUTES of
+no luck, RTX A6000 is added as a fallback), creates the pod, and exits.
 The pod then sets itself up and runs the pipeline on its own; watcher.py supervises it.
 
     python launcher.py                         # normal daily run
@@ -98,6 +99,16 @@ def try_once(client, gpus, name, setup_only, explicit=False):
     return None
 
 
+def active_gpus(elapsed_minutes, tiers=None):
+    """GPUs allowed after searching for this long: every unlocked tier, in tier order."""
+    tiers = S.GPU_TIERS if tiers is None else tiers
+    return [g for t in tiers if elapsed_minutes >= t["after_minutes"] for g in t["gpus"]]
+
+
+def short(gpus):
+    return ", ".join(g.removeprefix("NVIDIA ") for g in gpus)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser()
     ap.add_argument("--setup-only", action="store_true")
@@ -105,7 +116,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
 
     name = f"{S.NAME_PREFIX}-{datetime.now(IST):%Y%m%d}"
-    gpus = S.GPU_PREFERENCE
+    override = None
 
     try:
         label = repo_label()
@@ -113,8 +124,8 @@ def main(argv=None):
             raise Fatal("EXPECTED_DB variable is not set")
         client = Runpod(os.environ.get("RUNPOD_API_KEY"))
         if args.gpu:
-            gpus = [resolve_gpu(client, args.gpu)]
-            print("GPU override:", gpus[0])
+            override = [resolve_gpu(client, args.gpu)]
+            print("GPU override:", override[0])
         existing = [p for p in client.list_pods()
                     if p.get("name", "").startswith(S.NAME_PREFIX) and p.get("status") != "TERMINATED"]
         if existing:
@@ -124,9 +135,18 @@ def main(argv=None):
             print("Existing pod found; skipping launch.")
             return 0
 
-        deadline = time.time() + S.LAUNCH_GIVE_UP_MINUTES * 60
+        start = time.time()
+        deadline = start + S.LAUNCH_GIVE_UP_MINUTES * 60
         first = True
+        gpus = override or active_gpus(0)
         while True:
+            if not override:
+                now_gpus = active_gpus((time.time() - start) / 60)
+                if len(now_gpus) > len(gpus):
+                    added = now_gpus[len(gpus):]
+                    notify.send(f"🔼 No {short(gpus)} free for {int((time.time() - start) // 60)} min. "
+                                f"Now also searching: {short(added)} (cheaper GPUs still preferred).")
+                gpus = now_gpus
             pod = try_once(client, gpus, name, args.setup_only, explicit=bool(args.gpu))
             if pod:
                 notify.send(f"🚀 Pipeline pod started: {label}, {pod['gpu']['id']} in {pod.get('dataCenterId')} "
@@ -139,8 +159,10 @@ def main(argv=None):
                             f"{S.LAUNCH_GIVE_UP_MINUTES} minutes. Tonight's pipeline did NOT start.")
                 return 1
             if first:
-                notify.send("⏳ No GPU free right now. Retrying every "
-                            f"{S.LAUNCH_RETRY_SECONDS // 60} min for up to {S.LAUNCH_GIVE_UP_MINUTES} min.")
+                later = "" if override or len(gpus) == len(S.GPU_PREFERENCE) else (
+                    f" After {S.ESCALATE_AFTER_MINUTES} min, {short(S.GPU_PREFERENCE[len(gpus):])} will be added.")
+                notify.send(f"⏳ No {short(gpus)} free right now. Retrying every "
+                            f"{S.LAUNCH_RETRY_SECONDS // 60} min for up to {S.LAUNCH_GIVE_UP_MINUTES} min." + later)
                 first = False
             time.sleep(S.LAUNCH_RETRY_SECONDS)
 

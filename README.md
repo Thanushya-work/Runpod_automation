@@ -1,7 +1,9 @@
 # Runpod daily pipeline automation
 
 Every night at **10:00 PM IST** this starts a Runpod pod on the first available of
-**RTX A4500 → RTX A5000 → RTX 4000 Ada** (Secure Cloud, 50 GB + 50 GB), runs your setup commands and
+**RTX A4500 → RTX A5000 → RTX A4000** (Secure Cloud, 50 GB + 50 GB). If none of those is free for
+60 minutes (repo variable `ESCALATE_AFTER_MINUTES`), **RTX A6000** is added as a fallback; the cheaper
+GPUs are still picked first whenever they are free. Tiers live in `GPU_TIERS` in `settings.py`. It then runs your setup commands and
 `python main.py pod-1` on it, alerts you on Telegram, and **deletes the pod when the pipeline is done**.
 No dedicated pod: it only exists while it works.
 
