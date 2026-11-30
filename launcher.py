@@ -45,7 +45,7 @@ def build_body(gpu_id, name, setup_only):
         env["TG_CHAT_ID"] = env["TG_CHAT_IDS"].split(",")[0].strip()   # compatibility with old bot_notifier
     if setup_only:
         env["SETUP_ONLY"] = "1"
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bootstrap.sh")) as f:
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "bootstrap.sh"), encoding="utf-8") as f:
         script = f.read()
     return {
         "name": name,
