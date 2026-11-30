@@ -3,7 +3,7 @@
 # through the Runpod log API, so every line gets a UTC timestamp and the markers below matter:
 #   SETUP_FAILED step=<name>   -> setup broke; pod is kept for inspection, you get an alert
 #   PIPELINE_DONE exit=<code>  -> main.py ended; watcher deletes the pod after the grace period
-# The container never exits by itself; the watcher decides when to delete the pod.
+# After a clean finish the pod deletes itself (self_delete); after a failure the watcher decides.
 
 set -uo pipefail
 mkdir -p /workspace
@@ -17,6 +17,37 @@ fail() {
   sleep infinity
 }
 retry() { local n=0; until "$@"; do n=$((n+1)); [ "$n" -ge 3 ] && return 1; echo "retry $n: $*"; sleep 15; done; }
+
+# Telegram from inside the pod. Never prints the token (curl is silent and only the HTTP code is shown).
+tg() {
+  [ -n "${TG_BOT_TOKEN:-}" ] && [ -n "${TG_CHAT_IDS:-${TG_CHAT_ID:-}}" ] || return 0
+  local cid
+  for cid in $(echo "${TG_CHAT_IDS:-$TG_CHAT_ID}" | tr ',' ' '); do
+    curl -s -o /dev/null -w "telegram HTTP %{http_code}
+" --max-time 20       "https://api.telegram.org/bot${TG_BOT_TOKEN}/sendMessage"       --data-urlencode "chat_id=$cid" --data-urlencode "text=$1" || echo "telegram send failed"
+  done
+}
+
+# After a clean finish the pod deletes itself, so billing stops on time even when the GitHub
+# watcher runs late. Create /workspace/KEEP_POD (e.g. from the web terminal) to cancel.
+# Uses the pod-scoped key Runpod puts in every pod (runpodctl); the watcher stays as the safety net.
+self_delete() {
+  local wait_min=${SELF_DELETE_MINUTES:-15}
+  echo "Pod will delete itself in ${wait_min} min. To cancel: touch /workspace/KEEP_POD"
+  sleep $((wait_min * 60))
+  if [ -e /workspace/KEEP_POD ]; then
+    echo "KEEP_POD found: not deleting. Delete the pod yourself when done."
+    tg "⏸ [${RUNPOD_POD_ID:-pod}] KEEP_POD set: pod NOT deleted and still billing. Delete it when done."
+    return
+  fi
+  tg "✅ [${RUNPOD_POD_ID:-pod}] $1 Pod deleting itself now."
+  if command -v runpodctl >/dev/null && [ -n "${RUNPOD_POD_ID:-}" ] && runpodctl remove pod "$RUNPOD_POD_ID"; then
+    echo "self-delete requested"
+  else
+    echo "SELF_DELETE_FAILED"
+    tg "⚠️ [${RUNPOD_POD_ID:-pod}] Pod could not delete itself. The watcher will delete it, but it may bill until then."
+  fi
+}
 
 [ -n "${REPO_URL:-}" ] && [ -n "${REPO_BRANCH:-}" ] || fail repo-url-missing
 export HF_HUB_ENABLE_HF_TRANSFER=0 CUDA_HOME=/usr/local/cuda HF_HOME=/workspace/hf_cache
@@ -89,6 +120,7 @@ echo "SETUP_DONE"
 
 if [ -n "${SETUP_ONLY:-}" ]; then
   echo "PIPELINE_DONE exit=0 (setup-only test, main.py not run)"
+  self_delete "Setup-only test finished OK."
   sleep infinity
 fi
 
@@ -98,4 +130,6 @@ rc=$?
 du -sh /workspace
 echo "PIPELINE_DONE exit=$rc"
 df -h /workspace
+# Failures are left to the watcher (alert + keep 30 min for inspection).
+[ "$rc" -eq 0 ] && self_delete "Pipeline finished OK (exit 0)."
 sleep infinity
